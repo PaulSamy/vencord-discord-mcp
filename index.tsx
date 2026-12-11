@@ -241,7 +241,7 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
         };
     },
 
-    async search({ query, in: scope, limit }) {
+    async search({ query, in: scope, limit, max_chars, verbose }) {
         const q = String(query ?? "").trim();
         if (!q) throw new Error("query is required");
 
@@ -257,7 +257,7 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
         if (res.status === 202 || res.body?.retry_after) return { pending: `search index is building, retry in ${res.body?.retry_after ?? 5}s` };
 
         const list = allowlist();
-        const max = settings.store.maxChars;
+        const max = clampN(max_chars, settings.store.maxChars, 4000);
         const hits = (res.body?.messages ?? [])
             .map((group: any) => (Array.isArray(group) ? group.find((m: any) => m.hit) ?? group[0] : group))
             .filter((m: any) => !list || list.has(m.channel_id))
@@ -265,9 +265,13 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
 
         return {
             total: res.body?.total_results ?? hits.length,
-            ...table(["id", "t", "ch", "by", "text"], hits.map((m: any) => {
+            // verbose adds the channel id, needed to read threads and forum posts that names can't resolve.
+            ...table(verbose ? ["id", "t", "ch", "ch_id", "by", "text"] : ["id", "t", "ch", "by", "text"], hits.map((m: any) => {
                 const ch = ChannelStore.getChannel(m.channel_id);
-                return [m.id, shortTime(m.timestamp), ch ? channelLabel(ch) : m.channel_id, nameOf(m.author), messageText(m, max, false)];
+                const label = ch ? channelLabel(ch) : m.channel_id;
+                return verbose
+                    ? [m.id, shortTime(m.timestamp), label, m.channel_id, nameOf(m.author), messageText(m, max, true)]
+                    : [m.id, shortTime(m.timestamp), label, nameOf(m.author), messageText(m, max, false)];
             }))
         };
     },

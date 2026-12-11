@@ -29,7 +29,7 @@ const tools = [
     ["dms", "Recent DMs and group DMs (no message content).", obj({ limit: num })],
     ["resolve", "Fuzzy-find servers and chats by name.", obj({ query: str }, ["query"])],
     ["read", "Messages from one chat, oldest first. before/after are message ids; since_last returns only new messages.", obj({ channel: str, limit: num, before: str, after: str, since_last: bool, verbose: bool, max_chars: num }, ["channel"])],
-    ["search", "Discord's server-side search in a server or chat.", obj({ query: str, in: str, limit: num }, ["query", "in"])],
+    ["search", "Discord's server-side search in a server or chat. verbose adds full text and channel ids (for threads).", obj({ query: str, in: str, limit: num, max_chars: num, verbose: bool }, ["query", "in"])],
     ["mentions", "Messages that mention you, your roles or @everyone.", obj({ in: str, limit: num, since_last: bool })],
     ["deadlines", "Upcoming deadlines found in a server's announcement-like channels or one chat.", obj({ in: str, scan: num, past: bool }, ["in"])],
     ["digest", "Summary stats and highlights of a chat instead of raw messages.", obj({ channel: str, limit: num, since_last: bool, highlights: num }, ["channel"])],

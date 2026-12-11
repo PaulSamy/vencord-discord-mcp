@@ -41,7 +41,7 @@ Claude ──stdio──> mcp/server.mjs ──HTTP 127.0.0.1 + token──> Ven
 | `dms` | Recent DMs with last-activity time, no content |
 | `resolve` | Fuzzy-find servers and chats by name |
 | `read` | Messages from one chat, oldest first, with `before`/`after` paging, `since_last`, and attachments |
-| `search` | Discord's search within a server or chat |
+| `search` | Discord's search within a server or chat. `verbose` adds full text and channel ids, which you need to read threads and forum posts |
 | `mentions` | Messages that mention you, your roles, or `@everyone` |
 | `deadlines` | Dates and "due in 24 hours"-style deadlines pulled from announcement channels, sorted, with time left |
 | `digest` | Message count, top posters, mentions of you, links, files, next deadline, and the top highlights |
@@ -115,7 +115,7 @@ Planned updates. Pick one up, or open an issue first for anything large. Contrib
 
 | Update | Type | Where | Status |
 |---|---|---|---|
-| `search` options: `verbose` with channel ids, and `max_chars` | read | `index.tsx` search handler, `mcp/server.mjs` | In progress |
+| Clear error for a server or chat id you can't see (for example after leaving the server), instead of Discord's "Unknown Channel" | read | `index.tsx` `resolveTarget` | Planned |
 | Threads and forum posts: list a forum's posts, read a thread by name | read | `index.tsx` (`resolveChannel`, new handler) | Planned |
 | Fetch an attachment on request, so the model can see images and PDFs | read | `index.tsx`, `native.ts` for the download | Planned |
 | Friends and blocked lists | read | `index.tsx` (`RelationshipStore`) | Planned |
