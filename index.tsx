@@ -22,7 +22,7 @@ const CONTENT_TYPES = new Set([0, 19, 20, 23]);
 const settings = definePluginSettings({
     allowWrites: {
         type: OptionType.BOOLEAN,
-        description: "Allow the send, edit and react tools",
+        description: "Allow the write tools: send, edit, react, mark_read, pin, create_thread and profile",
         default: false
     },
     allowlist: {
