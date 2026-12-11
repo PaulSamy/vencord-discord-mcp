@@ -40,14 +40,19 @@ Claude ──stdio──> mcp/server.mjs ──HTTP 127.0.0.1 + token──> Ven
 | `channels` | Channels you can see in a server (hidden ones are skipped) |
 | `dms` | Recent DMs with last-activity time, no content |
 | `resolve` | Fuzzy-find servers and chats by name |
-| `read` | Messages from one chat, oldest first, with `before`/`after` paging, `since_last`, and attachments |
-| `search` | Discord's search within a server or chat. `verbose` adds full text and channel ids, which you need to read threads and forum posts |
+| `read` | Messages from one chat or thread, oldest first, with `before`/`after` paging, `since_last`, and attachments |
+| `search` | Discord's search within a server or chat. `offset` pages past 25 hits, `verbose` adds full text and channel ids |
 | `mentions` | Messages that mention you, your roles, or `@everyone` |
-| `deadlines` | Dates and "due in 24 hours"-style deadlines pulled from announcement channels, sorted, with time left |
+| `deadlines` | Deadlines pulled from announcement channels, sorted, with time left |
 | `digest` | Message count, top posters, mentions of you, links, files, next deadline, and the top highlights |
 | `pins` | Pinned messages |
+| `threads` | Threads and forum posts in a channel or forum, or your joined threads in a server |
+| `friends` | Your friends, or blocked users |
+| `attachment` | Downloads one attachment to `~/.discord-mcp/downloads`. Images up to 3.5 MB are shown to the model inline |
 | `connections` | Your linked accounts |
-| `send` / `edit` / `react` | Write tools. **Off by default.** |
+| `send` / `edit` / `react` | Send, edit your own message, react. Write tools, **off by default** |
+| `mark_read` / `pin` / `create_thread` | Mark a chat read, pin or unpin, start a thread. Write tools, **off by default** |
+| `profile` | Change your display name, bio or pronouns. Write tool, **off by default** |
 | `audit` | Log of every write made through the plugin |
 
 ## Safety settings
@@ -105,28 +110,29 @@ After changing the plugin, rebuild and press `Ctrl+R` in Discord to reload it.
 ## Limits
 
 - Discord changes its internal stores and endpoints without notice. Expect occasional breakage after client updates.
-- Deadline extraction is pattern-based. It handles dates like "December 13 at 13:00 UTC", "3rd of March 5pm", and "you have 24 hours", but it can miss unusual wording.
+- Deadline extraction is pattern-based. It handles month names ("December 13 at 13:00 UTC", "3rd of March 5pm"), numeric dates when day and month can't be confused ("13/12", "2026-12-13"), weekdays ("by Sunday"), "today", "tomorrow" and windows like "you have 24 hours". Ambiguous dates such as "05/06" are skipped.
 - Discord's search index can need a few seconds to build the first time. `search` then tells you to retry.
-- Device lists and profile editing aren't available.
+- Discord doesn't expose a list of logged-in devices, so there's no tool for it.
 
 ## Roadmap
 
-Planned updates. Pick one up, or open an issue first for anything large. Contributors and AI agents: see [AGENTS.md](AGENTS.md) for how the code fits together.
+Contributors and AI agents: see [AGENTS.md](AGENTS.md) for how the code fits together. Open an issue first for anything large.
 
-| Update | Type | Where | Status |
-|---|---|---|---|
-| Clear error for a server or chat id you can't see (for example after leaving the server), instead of Discord's "Unknown Channel" | read | `index.tsx` `resolveTarget` | Planned |
-| Threads and forum posts: list a forum's posts, read a thread by name | read | `index.tsx` (`resolveChannel`, new handler) | Planned |
-| Fetch an attachment on request, so the model can see images and PDFs | read | `index.tsx`, `native.ts` for the download | Planned |
-| Friends and blocked lists | read | `index.tsx` (`RelationshipStore`) | Planned |
-| `search` paging with `offset` past the first 25 hits | read | `index.tsx` search handler | Planned |
-| `limit` fills up after system messages are filtered out | read | `index.tsx` `readWindow` | Planned |
-| Deadline formats: numeric dates (`13/12`), weekdays ("by Sunday"), "tomorrow" | read | `utils.ts` `extractDeadlines` | Planned |
-| Mark a channel as read | write | `index.tsx` | Planned |
-| Pin or unpin a message, create a thread from a message | write | `index.tsx` | Planned |
-| Edit profile (bio, display name) | write | `index.tsx` | Blocked: the endpoint isn't confirmed yet |
-| Unit tests for `utils.ts` in the repo | tooling | new `test/` folder | Planned |
-| Device list | read | none | Not possible: Discord's client doesn't expose it |
+| Update | Type | Status |
+|---|---|---|
+| Threads and forum posts | read | Done |
+| Attachment download with inline images | read | Done |
+| Friends and blocked lists | read | Done |
+| `search` paging with `offset` | read | Done |
+| `limit` fills up after system messages are removed | read | Done |
+| Clear error for a server or chat id you can't see | read | Done |
+| Deadline formats: numeric and ISO dates, weekdays, today and tomorrow | read | Done |
+| Mark read, pin and unpin, create thread | write | Done |
+| Edit display name, bio and pronouns | write | Done, not yet tested on a live account |
+| Unit tests for `utils.ts` (`node --test test/utils.test.mjs`) | tooling | Done |
+| Device list | read | Not possible: Discord's client doesn't expose it |
+
+Ideas welcome in the issues.
 
 ## License
 

@@ -15,7 +15,8 @@ const INSTRUCTIONS = `Discord access through the user's own client. Times are UT
 - Pass names directly (channel:"Alex", in:"Book Club"); ids are only needed when a name is ambiguous.
 - Prefer cheap tools: digest or search before read; since_last:true to get only new messages.
 - Page older messages with read before:<older>.
-- send/edit/react only when the user explicitly asked for that exact action. They fail unless the user enabled writes.`;
+- Write tools (send, edit, react, mark_read, pin, create_thread, profile) only when the user explicitly asked for that exact action. They fail unless the user enabled writes.
+- attachment only when the user wants a file looked at; images cost tokens.`;
 
 const str = { type: "string" };
 const num = { type: "number" };
@@ -29,15 +30,22 @@ const tools = [
     ["dms", "Recent DMs and group DMs (no message content).", obj({ limit: num })],
     ["resolve", "Fuzzy-find servers and chats by name.", obj({ query: str }, ["query"])],
     ["read", "Messages from one chat, oldest first. before/after are message ids; since_last returns only new messages.", obj({ channel: str, limit: num, before: str, after: str, since_last: bool, verbose: bool, max_chars: num }, ["channel"])],
-    ["search", "Discord's server-side search in a server or chat. verbose adds full text and channel ids (for threads).", obj({ query: str, in: str, limit: num, max_chars: num, verbose: bool }, ["query", "in"])],
+    ["search", "Discord's server-side search in a server or chat. verbose adds full text and channel ids (for threads). Page with offset.", obj({ query: str, in: str, limit: num, offset: num, max_chars: num, verbose: bool }, ["query", "in"])],
     ["mentions", "Messages that mention you, your roles or @everyone.", obj({ in: str, limit: num, since_last: bool })],
     ["deadlines", "Upcoming deadlines found in a server's announcement-like channels or one chat.", obj({ in: str, scan: num, past: bool }, ["in"])],
     ["digest", "Summary stats and highlights of a chat instead of raw messages.", obj({ channel: str, limit: num, since_last: bool, highlights: num }, ["channel"])],
     ["pins", "Pinned messages in a chat.", obj({ channel: str }, ["channel"])],
+    ["threads", "Threads and forum posts in a channel or forum, or your joined threads in a server. Read one with read channel:<id>.", obj({ in: str }, ["in"])],
+    ["friends", "Your friends, or blocked users with blocked:true.", obj({ blocked: bool })],
+    ["attachment", "Download one attachment of a message (file name or 1-based index, default first). Small images are shown inline.", obj({ channel: str, message_id: str, file: str }, ["channel", "message_id"])],
     ["connections", "Your linked external accounts.", obj()],
     ["send", "Send a message. Write tool.", obj({ channel: str, text: str, reply_to: str }, ["channel", "text"])],
     ["edit", "Edit your own message. Write tool.", obj({ channel: str, message_id: str, text: str }, ["channel", "message_id", "text"])],
     ["react", "React to a message with an emoji. Write tool.", obj({ channel: str, message_id: str, emoji: str }, ["channel", "message_id", "emoji"])],
+    ["mark_read", "Mark a chat as read. Write tool.", obj({ channel: str }, ["channel"])],
+    ["pin", "Pin a message, or unpin with unpin:true. Write tool.", obj({ channel: str, message_id: str, unpin: bool }, ["channel", "message_id"])],
+    ["create_thread", "Start a thread from a message. Write tool.", obj({ channel: str, message_id: str, name: str }, ["channel", "message_id", "name"])],
+    ["profile", "Change your display name, bio or pronouns. Write tool.", obj({ display_name: str, bio: str, pronouns: str })],
     ["audit", "Recent writes made through this MCP.", obj({ limit: num })]
 ].map(([name, description, inputSchema]) => ({ name, description, inputSchema }));
 
@@ -103,7 +111,7 @@ async function handle(msg) {
             return reply(id, {
                 protocolVersion: PROTOCOL_VERSION,
                 capabilities: { tools: {} },
-                serverInfo: { name: "discord-mcp", version: "1.0.0" },
+                serverInfo: { name: "discord-mcp", version: "1.1.0" },
                 instructions: INSTRUCTIONS
             });
 
@@ -118,7 +126,12 @@ async function handle(msg) {
             if (!toolNames.has(name)) return replyError(id, -32602, `unknown tool: ${name}`);
             try {
                 const result = await callBridge(name, params.arguments ?? {});
-                return reply(id, { content: [{ type: "text", text: render(result) }] });
+                const content = [];
+                if (result?.image) {
+                    const { image, ...rest } = result;
+                    content.push({ type: "image", data: image.data, mimeType: image.mime }, { type: "text", text: render(rest) });
+                } else content.push({ type: "text", text: render(result) });
+                return reply(id, { content });
             } catch (err) {
                 return reply(id, { content: [{ type: "text", text: String(err?.message ?? err) }], isError: true });
             }

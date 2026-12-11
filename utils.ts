@@ -42,9 +42,11 @@ export function rank<T extends Candidate>(query: string, items: T[], max = 5) {
         .slice(0, max);
 }
 
+// Counts code points, not UTF-16 units, so emoji are never cut in half.
 export function clip(text: string, max: number) {
     const flat = text.replace(/\s+/g, " ").trim();
-    return flat.length > max ? flat.slice(0, max - 1) + "…" : flat;
+    const chars = Array.from(flat);
+    return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : flat;
 }
 
 // UTC "MM-DD HH:MM", the year is added only when it differs from the current one.
@@ -86,16 +88,54 @@ export interface Deadline {
     phrase: string;
 }
 
-// Finds deadlines in a message: absolute dates ("December 13 at 13:00 UTC", "13 Dec")
-// and relative windows ("you have 24 hours"), measured from the post time.
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const WEEKDAY_RE = /\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?\b/i;
+
+// "13/12", "12/13/2026", "2026-12-13". Day and month are only swapped when one of them is over 12,
+// otherwise the date is ambiguous and skipped.
+function numericDate(line: string) {
+    const iso = line.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+    if (iso) return { year: +iso[1], month: +iso[2] - 1, day: +iso[3] };
+
+    const m = line.match(/(?<![\d:])(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?(?![\d:])/);
+    if (!m) return null;
+    const a = +m[1], b = +m[2];
+    const year = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : undefined;
+    if (a > 12 && b <= 12) return { year, month: b - 1, day: a };
+    if (b > 12 && a <= 12) return { year, month: a - 1, day: b };
+    return null;
+}
+
+// "today", "tonight", "tomorrow" and weekdays ("by Sunday") are counted from the post date.
+function relativeDay(line: string, postedAt: number) {
+    const posted = new Date(postedAt);
+    const base = Date.UTC(posted.getUTCFullYear(), posted.getUTCMonth(), posted.getUTCDate());
+
+    if (/\b(today|tonight)\b/i.test(line)) return base;
+    if (/\btomorrow\b/i.test(line)) return base + 86_400_000;
+
+    const wd = line.match(WEEKDAY_RE);
+    if (!wd) return null;
+    const target = WEEKDAYS.indexOf(wd[1].slice(0, 3).toLowerCase());
+    const ahead = (target - posted.getUTCDay() + 7) % 7 || 7;
+    return base + ahead * 86_400_000;
+}
+
+// Finds deadlines in a message: month-name, numeric and ISO dates, weekdays, "today"/"tomorrow",
+// and relative windows ("you have 24 hours"), all measured from the post time.
 export function extractDeadlines(text: string, postedAt: number): Deadline[] {
     if (!DEADLINE_WORDS.test(text) && !/\bhours?\b/i.test(text)) return [];
 
     const found: Deadline[] = [];
     const lines = text.split(/\n+/);
+    const at = (year: number, month: number, day: number, line: string) => {
+        const clock = parseClock(line);
+        return Date.UTC(year, month, day, clock?.h ?? 23, clock?.m ?? 59);
+    };
 
     for (const line of lines) {
         const hasWord = DEADLINE_WORDS.test(line);
+        const phrase = clip(line, 140);
 
         const md = new RegExp(`\\b${MONTH_RE}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?`, "i").exec(line);
         const dm = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MONTH_RE}(?:,?\\s+(\\d{4}))?`, "i").exec(line);
@@ -105,10 +145,13 @@ export function extractDeadlines(text: string, postedAt: number): Deadline[] {
 
         if (hit && hasWord && hit.day >= 1 && hit.day <= 31) {
             const month = MONTHS.indexOf(hit.month.slice(0, 3).toLowerCase());
-            const year = resolveYear(month, hit.day, postedAt, hit.year);
-            const clock = parseClock(line);
-            const due = Date.UTC(year, month, hit.day, clock?.h ?? 23, clock?.m ?? 59);
-            found.push({ due, phrase: clip(line, 140) });
+            found.push({ due: at(resolveYear(month, hit.day, postedAt, hit.year), month, hit.day, line), phrase });
+            continue;
+        }
+
+        const num = hasWord ? numericDate(line) : null;
+        if (num && num.day >= 1 && num.day <= 31 && num.month >= 0 && num.month <= 11) {
+            found.push({ due: at(resolveYear(num.month, num.day, postedAt, num.year), num.month, num.day, line), phrase });
             continue;
         }
 
@@ -116,7 +159,14 @@ export function extractDeadlines(text: string, postedAt: number): Deadline[] {
         if (rel && (hasWord || /\bhave\b|\bwithin\b|\bfrom\b/i.test(line))) {
             const n = +rel[1];
             const ms = /^d/i.test(rel[2]) ? n * 86_400_000 : n * 3_600_000;
-            found.push({ due: postedAt + ms, phrase: clip(line, 140) });
+            found.push({ due: postedAt + ms, phrase });
+            continue;
+        }
+
+        const day = hasWord ? relativeDay(line, postedAt) : null;
+        if (day != null) {
+            const d = new Date(day);
+            found.push({ due: at(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), line), phrase });
         }
     }
 

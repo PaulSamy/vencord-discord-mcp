@@ -14,6 +14,11 @@ const CONFIG_FILE = path.join(CONFIG_DIR, "bridge.json");
 const REQUEST_TIMEOUT_MS = 20_000;
 const PULL_TIMEOUT_MS = 25_000;
 const MAX_BODY_BYTES = 64 * 1024;
+const DOWNLOAD_DIR = path.join(CONFIG_DIR, "downloads");
+const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_INLINE_IMAGE_BYTES = 3.5 * 1024 * 1024;
+const ATTACHMENT_HOSTS = /(^|\.)(discordapp\.com|discordapp\.net|discord\.com)$/;
+const INLINE_IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 
 interface BridgeRequest {
     id: string;
@@ -143,4 +148,33 @@ export async function respond(_: any, id: string, response: BridgeResponse) {
     if (!resolve) return;
     pending.delete(id);
     resolve(response);
+}
+
+// Downloads one attachment from Discord's CDN. Other hosts are refused.
+export async function downloadAttachment(_: any, url: string, filename: string, contentType: string) {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" || !ATTACHMENT_HOSTS.test(parsed.hostname)) throw new Error("not a Discord attachment URL");
+
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`download failed with ${res.status}`);
+    const size = Number(res.headers.get("content-length") ?? 0);
+    if (size > MAX_DOWNLOAD_BYTES) throw new Error("attachment is larger than 25 MB");
+
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length > MAX_DOWNLOAD_BYTES) throw new Error("attachment is larger than 25 MB");
+
+    const safeName = path.basename(filename).replace(/[^\w.-]+/g, "_").slice(0, 120);
+    fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
+    const filePath = path.join(DOWNLOAD_DIR, safeName);
+    fs.writeFileSync(filePath, data);
+
+    const mime = (contentType || res.headers.get("content-type") || "").split(";")[0];
+    const inline = INLINE_IMAGE.test(mime) && data.length <= MAX_INLINE_IMAGE_BYTES;
+    return {
+        file: safeName,
+        size: data.length,
+        mime,
+        path: filePath,
+        ...(inline ? { image: { data: data.toString("base64"), mime } } : {})
+    };
 }

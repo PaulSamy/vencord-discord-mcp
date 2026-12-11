@@ -6,7 +6,7 @@
 import * as DataStore from "@api/DataStore";
 import { definePluginSettings } from "@api/Settings";
 import definePlugin, { OptionType, PluginNative } from "@utils/types";
-import { ChannelStore, ConnectedAccountsStore, Constants, GuildStore, PermissionsBits, PermissionStore, RestAPI, UserStore } from "@webpack/common";
+import { ActiveJoinedThreadsStore, ChannelStore, ConnectedAccountsStore, Constants, FluxDispatcher, GuildStore, PermissionsBits, PermissionStore, ReadStateStore, RelationshipStore, RestAPI, UserStore } from "@webpack/common";
 
 import { clip, extractDeadlines, isSnowflake, newer, rank, shortTime, snowflakeTime, table, timeLeft } from "./utils";
 
@@ -97,7 +97,7 @@ function resolveChannel(input: unknown, strict = false): any {
     const q = String(input ?? "").trim();
     if (!q) throw new Error("channel is required");
 
-    if (isSnowflake(q)) return ChannelStore.getChannel(q) ?? { id: q, name: q };
+    if (isSnowflake(q)) return ChannelStore.getChannel(q) ?? { id: q, name: q, unloaded: true };
 
     const hits = rank(q, allChannels().map(c => ({ id: c.id, label: channelLabel(c), c })));
     if (!hits.length) throw new Error(`no chat matches "${q}"`);
@@ -107,13 +107,23 @@ function resolveChannel(input: unknown, strict = false): any {
     return top.c;
 }
 
+// Threads that aren't loaded in the client, archived ones for example, are only known by id.
+async function hydrate(c: any) {
+    if (!c.unloaded) return c;
+    const res = await RestAPI.get({ url: `/channels/${c.id}` }).catch(() => null);
+    return res?.body?.id ? res.body : c;
+}
+
 function resolveTarget(input: unknown): { guild?: any; channel?: any; } {
     const q = String(input ?? "").trim();
     if (!q) throw new Error("in is required (a server or chat name or id)");
 
     if (isSnowflake(q)) {
         const guild = GuildStore.getGuild(q);
-        return guild ? { guild } : { channel: resolveChannel(q) };
+        if (guild) return { guild };
+        const channel = ChannelStore.getChannel(q);
+        if (!channel) throw new Error(`no server or chat with id ${q} that you can see. You may have left it.`);
+        return { channel };
     }
 
     const guilds = rank(q, GuildStore.getGuildsArray().map(g => ({ id: g.id, label: g.name, guild: g as any })));
@@ -170,9 +180,18 @@ async function readWindow(c: any, args: Args, defLimit: number) {
     if (args.before) query.before = String(args.before);
     if (args.after) query.after = String(args.after);
 
+    const limit = query.limit as number;
     const raw = await fetchMessages(c.id, query);
     if (!args.before) await markSeen(c.id, raw.at(-1)?.id);
-    return { msgs: raw.filter(m => CONTENT_TYPES.has(m.type ?? 0)), firstCheck };
+
+    // System notices are dropped, so page back until limit real messages are found. Only when reading backwards.
+    let msgs = raw.filter(m => CONTENT_TYPES.has(m.type ?? 0));
+    let page = raw;
+    for (let i = 0; i < 2 && !query.after && msgs.length < limit && page.length === limit; i++) {
+        page = await fetchMessages(c.id, { limit, before: page[0].id });
+        msgs = [...page.filter(m => CONTENT_TYPES.has(m.type ?? 0)), ...msgs];
+    }
+    return { msgs: msgs.slice(-limit), firstCheck };
 }
 
 function requireWrites() {
@@ -228,7 +247,7 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
     },
 
     async read(args) {
-        const c = resolveChannel(args.channel);
+        const c = await hydrate(resolveChannel(args.channel));
         assertAllowed(c.id);
 
         const max = clampN(args.max_chars, settings.store.maxChars, 4000);
@@ -241,7 +260,7 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
         };
     },
 
-    async search({ query, in: scope, limit, max_chars, verbose }) {
+    async search({ query, in: scope, limit, offset, max_chars, verbose }) {
         const q = String(query ?? "").trim();
         if (!q) throw new Error("query is required");
 
@@ -252,6 +271,7 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
         const url = guildId ? `/guilds/${guildId}/messages/search` : `/channels/${t.channel.id}/messages/search`;
         const params: Record<string, string | number> = { content: q };
         if (guildId && t.channel) params.channel_id = t.channel.id;
+        if (offset) params.offset = Math.max(0, Math.floor(+offset) || 0);
 
         const res = await RestAPI.get({ url, query: params });
         if (res.status === 202 || res.body?.retry_after) return { pending: `search index is building, retry in ${res.body?.retry_after ?? 5}s` };
@@ -265,6 +285,7 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
 
         return {
             total: res.body?.total_results ?? hits.length,
+            ...((res.body?.total_results ?? 0) > (+offset || 0) + 25 ? { next_offset: (+offset || 0) + 25 } : {}),
             // verbose adds the channel id, needed to read threads and forum posts that names can't resolve.
             ...table(verbose ? ["id", "t", "ch", "ch_id", "by", "text"] : ["id", "t", "ch", "by", "text"], hits.map((m: any) => {
                 const ch = ChannelStore.getChannel(m.channel_id);
@@ -335,7 +356,7 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
     },
 
     async digest(args) {
-        const c = resolveChannel(args.channel);
+        const c = await hydrate(resolveChannel(args.channel));
         assertAllowed(c.id);
 
         const { msgs, firstCheck } = await readWindow(c, args, 100);
@@ -387,7 +408,7 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
     },
 
     async pins({ channel }) {
-        const c = resolveChannel(channel);
+        const c = await hydrate(resolveChannel(channel));
         assertAllowed(c.id);
 
         let msgs: any[];
@@ -403,8 +424,122 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
         return table(["id", "t", "by", "text"], msgs.map(m => [m.id, shortTime(m.timestamp), nameOf(m.author), messageText(m, max, false)]));
     },
 
+    async threads({ in: scope }) {
+        const t = resolveTarget(scope);
+        const found = new Map<string, any>();
+
+        if (t.guild) {
+            const byParent = ActiveJoinedThreadsStore.getActiveJoinedThreadsForGuild(t.guild.id) ?? {};
+            for (const threads of Object.values(byParent) as any[])
+                for (const entry of Object.values(threads) as any[]) found.set(entry.channel.id, entry.channel);
+        } else {
+            const c = t.channel;
+            assertAllowed(c.id);
+            for (const thread of (ChannelStore as any).getAllThreadsForParent(c.id) ?? []) found.set(thread.id, thread);
+
+            // Forums list posts through threads/search; text channels keep archived threads separately.
+            const res = await (c.type === 15 || c.type === 16
+                ? RestAPI.get({ url: `/channels/${c.id}/threads/search`, query: { archived: true, sort_by: "last_message_time", sort_order: "desc", limit: 25 } })
+                : RestAPI.get({ url: `/channels/${c.id}/threads/archived/public`, query: { limit: 25 } })
+            ).catch(() => null);
+            for (const thread of res?.body?.threads ?? []) if (!found.has(thread.id)) found.set(thread.id, thread);
+        }
+
+        const rows = [...found.values()]
+            .map(th => ({ th, last: th.lastMessageId ?? th.last_message_id ?? th.id }))
+            .sort((a, b) => (newer(a.last, b.last) ? -1 : 1))
+            .slice(0, 50)
+            .map(({ th, last }) => {
+                const parent = ChannelStore.getChannel(th.parent_id ?? th.parentId);
+                return [th.id, th.name, parent?.name ?? "", shortTime(snowflakeTime(last)), th.messageCount ?? th.message_count ?? ""];
+            });
+        return table(["id", "name", "in", "last", "msgs"], rows);
+    },
+
+    async friends({ blocked }) {
+        const ids: string[] = blocked ? RelationshipStore.getBlockedIDs() : RelationshipStore.getFriendIDs();
+        return table(["id", "name", "user"], ids.map(id => {
+            const u = UserStore.getUser(id);
+            return [id, u ? nameOf(u) : "", u?.username ?? ""];
+        }));
+    },
+
+    // Saves one attachment under ~/.discord-mcp/downloads and returns small images inline.
+    async attachment({ channel, message_id, file }) {
+        const c = await hydrate(resolveChannel(channel));
+        assertAllowed(c.id);
+        const id = String(message_id ?? "");
+        if (!isSnowflake(id)) throw new Error("message_id is required");
+
+        const res = await RestAPI.get({ url: Constants.Endpoints.MESSAGES(c.id), query: { around: id, limit: 1 } });
+        const msg = (res.body as any[]).find(m => m.id === id);
+        if (!msg) throw new Error(`message ${id} not found in ${channelLabel(c)}`);
+
+        const files: any[] = msg.attachments ?? [];
+        if (!files.length) throw new Error("that message has no attachments");
+
+        const pick = file == null || file === ""
+            ? files[0]
+            : /^\d+$/.test(String(file)) ? files[+file - 1] : files.find(a => a.filename === String(file));
+        if (!pick) throw new Error("no such attachment, files: " + files.map((a, i) => `${i + 1}=${a.filename}`).join(", "));
+
+        return Native.downloadAttachment(pick.url, `${id}-${pick.filename}`, pick.content_type ?? "");
+    },
+
     async connections() {
         return table(["type", "name", "verified"], (ConnectedAccountsStore as any).getAccounts().map((a: any) => [a.type, a.name, a.verified ?? ""]));
+    },
+
+    async mark_read(args) {
+        const c = writeTarget(args);
+        const messageId = ReadStateStore.lastMessageId(c.id) ?? c.lastMessageId;
+        if (!messageId) return { read: channelLabel(c), note: "nothing to mark" };
+
+        FluxDispatcher.dispatch({ type: "BULK_ACK", context: "APP", channels: [{ channelId: c.id, messageId, readStateType: 0 }] });
+        await audit("mark_read", c.id, messageId);
+        return { read: channelLabel(c) };
+    },
+
+    async pin(args) {
+        const c = writeTarget(args);
+        const messageId = String(args.message_id ?? "");
+        if (!isSnowflake(messageId)) throw new Error("message_id is required");
+
+        const call = (url: string) => (args.unpin ? RestAPI.del({ url }) : RestAPI.put({ url }));
+        await call(`/channels/${c.id}/messages/pins/${messageId}`)
+            .catch(() => call(`/channels/${c.id}/pins/${messageId}`));
+        await audit(args.unpin ? "unpin" : "pin", c.id, messageId);
+        return { [args.unpin ? "unpinned" : "pinned"]: messageId, ch: channelLabel(c) };
+    },
+
+    async create_thread(args) {
+        const c = writeTarget(args);
+        const messageId = String(args.message_id ?? "");
+        const name = String(args.name ?? "").trim();
+        if (!isSnowflake(messageId)) throw new Error("message_id is required");
+        if (!name) throw new Error("name is required");
+
+        const res = await RestAPI.post({
+            url: `/channels/${c.id}/messages/${messageId}/threads`,
+            body: { name: name.slice(0, 100), auto_archive_duration: 1440 }
+        });
+        await audit("create_thread", c.id, res.body.id);
+        return { thread: res.body.id, name: res.body.name, in: channelLabel(c) };
+    },
+
+    async profile({ display_name, bio, pronouns }) {
+        requireWrites();
+        const user: Record<string, string> = {};
+        const prof: Record<string, string> = {};
+        if (display_name != null) user.global_name = String(display_name).slice(0, 32);
+        if (bio != null) prof.bio = String(bio).slice(0, 190);
+        if (pronouns != null) prof.pronouns = String(pronouns).slice(0, 40);
+        if (!Object.keys(user).length && !Object.keys(prof).length) throw new Error("pass display_name, bio or pronouns");
+
+        if (Object.keys(user).length) await RestAPI.patch({ url: "/users/@me", body: user });
+        if (Object.keys(prof).length) await RestAPI.patch({ url: "/users/@me/profile", body: prof });
+        await audit("profile", "@me", Object.keys({ ...user, ...prof }).join("+"));
+        return { updated: Object.keys({ ...user, ...prof }).join(", ") };
     },
 
     async send(args) {

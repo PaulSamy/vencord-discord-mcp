@@ -7,7 +7,7 @@ Read this before changing DiscordMCP. The planned work is listed in the README's
 | File | Runs in | Job |
 |---|---|---|
 | `index.tsx` | Discord renderer (Vencord plugin) | Tool handlers. Reads Discord stores and calls Discord's REST API through `RestAPI`. |
-| `native.ts` | Electron main process | HTTP bridge on `127.0.0.1` with a per-session token. Queues requests for the renderer and returns its answers. |
+| `native.ts` | Electron main process | HTTP bridge on `127.0.0.1` with a per-session token. Queues requests for the renderer and returns its answers. Also downloads attachments from Discord's CDN to `~/.discord-mcp/downloads`. |
 | `utils.ts` | Renderer, no Discord imports | Pure helpers: fuzzy matching, deadline extraction, time formatting, tables. Safe to unit test in Node. |
 | `mcp/server.mjs` | Node, launched by the MCP client | stdio MCP server. Holds the tool list and renders results as TSV. No dependencies. |
 
@@ -17,7 +17,7 @@ Read this before changing DiscordMCP. The planned work is listed in the README's
 2. `mcp/server.mjs` reads `~/.discord-mcp/bridge.json` and POSTs `{ op, args }` to the bridge.
 3. `native.ts` checks the token and Origin, queues the request, and waits.
 4. `index.tsx` long-polls with `Native.pull()`, runs `handlers[op]`, and answers with `Native.respond()`.
-5. `mcp/server.mjs` renders the result. `{ cols, rows }` becomes TSV, and other keys become `key: value` lines.
+5. `mcp/server.mjs` renders the result. `{ cols, rows }` becomes TSV, other keys become `key: value` lines, and an `image` key becomes MCP image content.
 
 ## Adding a tool
 
@@ -48,7 +48,7 @@ node --check src/userplugins/DiscordMCP/mcp/server.mjs
 - After a renderer change (`index.tsx`, `utils.ts`), press `Ctrl+R` in Discord.
 - After a `native.ts` change, fully restart Discord.
 - `mcp/server.mjs` changes apply on the next MCP call.
-- `utils.ts` can be tested without Discord: bundle it with esbuild and call `extractDeadlines` and `rank` directly.
+- `utils.ts` has unit tests that run without Discord or a build step: `node --test test/utils.test.mjs` (Node 22.18+). Add a test when you change `utils.ts`.
 
 ## Contributing upstream
 
