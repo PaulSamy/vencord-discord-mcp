@@ -109,6 +109,25 @@ After changing the plugin, rebuild and press `Ctrl+R` in Discord to reload it.
 - Discord's search index can need a few seconds to build the first time. `search` then tells you to retry.
 - Device lists and profile editing aren't available.
 
+## Roadmap
+
+Planned updates. Pick one up, or open an issue first for anything large. Contributors and AI agents: see [AGENTS.md](AGENTS.md) for how the code fits together.
+
+| Update | Type | Where | Status |
+|---|---|---|---|
+| `search` options: `verbose` with channel ids, and `max_chars` | read | `index.tsx` search handler, `mcp/server.mjs` | In progress |
+| Threads and forum posts: list a forum's posts, read a thread by name | read | `index.tsx` (`resolveChannel`, new handler) | Planned |
+| Fetch an attachment on request, so the model can see images and PDFs | read | `index.tsx`, `native.ts` for the download | Planned |
+| Friends and blocked lists | read | `index.tsx` (`RelationshipStore`) | Planned |
+| `search` paging with `offset` past the first 25 hits | read | `index.tsx` search handler | Planned |
+| `limit` fills up after system messages are filtered out | read | `index.tsx` `readWindow` | Planned |
+| Deadline formats: numeric dates (`13/12`), weekdays ("by Sunday"), "tomorrow" | read | `utils.ts` `extractDeadlines` | Planned |
+| Mark a channel as read | write | `index.tsx` | Planned |
+| Pin or unpin a message, create a thread from a message | write | `index.tsx` | Planned |
+| Edit profile (bio, display name) | write | `index.tsx` | Blocked: the endpoint isn't confirmed yet |
+| Unit tests for `utils.ts` in the repo | tooling | new `test/` folder | Planned |
+| Device list | read | none | Not possible: Discord's client doesn't expose it |
+
 ## License
 
 [GPL-3.0-or-later](LICENSE), the same license as Vencord.
