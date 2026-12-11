@@ -527,7 +527,15 @@ const handlers: Record<string, (args: Args) => Promise<unknown>> = {
         return { thread: res.body.id, name: res.body.name, in: channelLabel(c) };
     },
 
+    // With no arguments this only reads your current profile, so it works with writes off.
     async profile({ display_name, bio, pronouns }) {
+        if (display_name == null && bio == null && pronouns == null) {
+            const u = me();
+            const res = await RestAPI.get({ url: `/users/${u.id}/profile` }).catch(() => null);
+            const p = res?.body?.user_profile ?? {};
+            return { display_name: u.globalName ?? "", bio: p.bio ?? "", pronouns: p.pronouns ?? "" };
+        }
+
         requireWrites();
         const user: Record<string, string> = {};
         const prof: Record<string, string> = {};

@@ -52,7 +52,7 @@ Claude ──stdio──> mcp/server.mjs ──HTTP 127.0.0.1 + token──> Ven
 | `connections` | Your linked accounts |
 | `send` / `edit` / `react` | Send, edit your own message, react. Write tools, **off by default** |
 | `mark_read` / `pin` / `create_thread` | Mark a chat read, pin or unpin, start a thread. Write tools, **off by default** |
-| `profile` | Change your display name, bio or pronouns. Write tool, **off by default** |
+| `profile` | With no arguments, shows your display name, bio and pronouns. With any of them, changes it (write tool, **off by default**) |
 | `audit` | Log of every write made through the plugin |
 
 ## Safety settings
@@ -128,7 +128,7 @@ Contributors and AI agents: see [AGENTS.md](AGENTS.md) for how the code fits tog
 | Clear error for a server or chat id you can't see | read | Done |
 | Deadline formats: numeric and ISO dates, weekdays, today and tomorrow | read | Done |
 | Mark read, pin and unpin, create thread | write | Done |
-| Edit display name, bio and pronouns | write | Done, not yet tested on a live account |
+| Read and edit display name, bio and pronouns | write | Done |
 | Unit tests for `utils.ts` (`node --test test/utils.test.mjs`) | tooling | Done |
 | Device list | read | Not possible: Discord's client doesn't expose it |
 

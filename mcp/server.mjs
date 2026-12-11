@@ -45,7 +45,7 @@ const tools = [
     ["mark_read", "Mark a chat as read. Write tool.", obj({ channel: str }, ["channel"])],
     ["pin", "Pin a message, or unpin with unpin:true. Write tool.", obj({ channel: str, message_id: str, unpin: bool }, ["channel", "message_id"])],
     ["create_thread", "Start a thread from a message. Write tool.", obj({ channel: str, message_id: str, name: str }, ["channel", "message_id", "name"])],
-    ["profile", "Change your display name, bio or pronouns. Write tool.", obj({ display_name: str, bio: str, pronouns: str })],
+    ["profile", "Without arguments: read your display name, bio and pronouns. With any of them: change it (write tool).", obj({ display_name: str, bio: str, pronouns: str })],
     ["audit", "Recent writes made through this MCP.", obj({ limit: num })]
 ].map(([name, description, inputSchema]) => ({ name, description, inputSchema }));
 
